@@ -1,0 +1,39 @@
+defmodule <%= web_module %>.PasskeyHookTest do
+  use ExUnit.Case, async: true
+
+  @hook_path "assets/js/passkey_hook.js"
+
+  test "passkey_hook.js exists" do
+    assert File.exists?(@hook_path)
+  end
+
+  test "exports PasskeyRegister" do
+    content = File.read!(@hook_path)
+    assert String.contains?(content, "PasskeyRegister")
+  end
+
+  test "exports PasskeyAuthenticate" do
+    content = File.read!(@hook_path)
+    assert String.contains?(content, "PasskeyAuthenticate")
+  end
+
+  test "uses navigator.credentials.create for registration" do
+    content = File.read!(@hook_path)
+    assert String.contains?(content, "navigator.credentials.create")
+  end
+
+  test "uses navigator.credentials.get for authentication" do
+    content = File.read!(@hook_path)
+    assert String.contains?(content, "navigator.credentials.get")
+  end
+
+  test "handles passkey_register_error event" do
+    content = File.read!(@hook_path)
+    assert String.contains?(content, "passkey_register_error")
+  end
+
+  test "handles passkey_auth_error event" do
+    content = File.read!(@hook_path)
+    assert String.contains?(content, "passkey_auth_error")
+  end
+end

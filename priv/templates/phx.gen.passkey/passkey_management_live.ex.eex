@@ -1,0 +1,146 @@
+defmodule <%= web_module %>.UserLive.PasskeyManagementLive do
+  use <%= web_module %>, :live_view
+
+  alias <%= app_module %>.<%= context %>
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
+      <div class="mx-auto max-w-2xl">
+        <.header>
+          Passkeys
+          <:subtitle>Manage your passkeys for passwordless authentication</:subtitle>
+        </.header>
+
+        <div class="mt-8 space-y-6">
+          <div id="passkey-register-hook" phx-hook="PasskeyRegister" phx-update="ignore">
+            <.form for={@label_form} id="passkey-register-form" phx-submit="start_registration">
+              <div class="flex gap-3 items-end">
+                <div class="flex-1">
+                  <.input field={@label_form[:label]} type="text" label="Passkey name"
+                    placeholder="e.g. MacBook Touch ID" />
+                </div>
+                <.button phx-disable-with="Registering..." class="shrink-0">Add passkey</.button>
+              </div>
+            </.form>
+          </div>
+
+          <div id="passkeys-list" class="space-y-3">
+            <div
+              :for={passkey <- @passkeys}
+              id={"passkey-#{passkey.id}"}
+              class="flex items-center justify-between rounded-lg border p-4"
+            >
+              <div>
+                <p class="font-medium">{passkey.label || "Unnamed passkey"}</p>
+                <p class="text-sm text-zinc-500">
+                  Added {Calendar.strftime(passkey.inserted_at, "%b %d, %Y")}
+                  <span :if={passkey.last_used_at}>
+                    · Last used {Calendar.strftime(passkey.last_used_at, "%b %d, %Y")}
+                  </span>
+                </p>
+              </div>
+              <button
+                phx-click="delete_passkey"
+                phx-value-id={passkey.id}
+                data-confirm="Are you sure you want to remove this passkey?"
+                class="text-sm text-red-600 hover:text-red-800"
+              >
+                Remove
+              </button>
+            </div>
+            <p :if={@passkeys == []} class="text-sm text-zinc-500 text-center py-8">
+              No passkeys registered yet.
+            </p>
+          </div>
+        </div>
+      </div>
+    </Layouts.app>
+    """
+  end
+
+  @impl true
+  def mount(_params, _session, socket) do
+    user = socket.assigns.current_scope.user
+    passkeys = <%= context %>.list_passkeys(user)
+
+    {:ok,
+     socket
+     |> assign(passkeys: passkeys)
+     |> assign(label_form: to_form(%{"label" => ""}, as: "passkey"))}
+  end
+
+  @impl true
+  def handle_event("start_registration", %{"passkey" => %{"label" => label}}, socket) do
+    user = socket.assigns.current_scope.user
+    challenge = <%= context %>.create_passkey_registration_challenge(user)
+
+    socket =
+      socket
+      |> assign(registration_challenge: challenge, pending_label: label)
+      |> push_event("passkey_register_challenge", %{
+        challenge: Base.url_encode64(challenge.bytes, padding: false),
+        rp: %{id: challenge.rp_id, name: "<%= rp_name %>"},
+        user: %{
+          id: Base.url_encode64(user.id, padding: false),
+          name: user.email,
+          displayName: user.email
+        },
+        pubKeyCredParams: [%{type: "public-key", alg: -7}, %{type: "public-key", alg: -257}],
+        authenticatorSelection: %{
+          authenticatorAttachment: "platform",
+          requireResidentKey: true,
+          residentKey: "required",
+          userVerification: "preferred"
+        },
+        attestation: "none",
+        timeout: 300_000
+      })
+
+    {:noreply, socket}
+  end
+
+  def handle_event(
+        "passkey_register_response",
+        %{"attestation_object" => att_obj, "client_data_json" => cdj},
+        socket
+      ) do
+    user = socket.assigns.current_scope.user
+    challenge = socket.assigns.registration_challenge
+    label = socket.assigns[:pending_label]
+
+    with {:ok, att_obj_raw} <- Base.url_decode64(att_obj, padding: false),
+         {:ok, cdj_raw} <- Base.url_decode64(cdj, padding: false),
+         {:ok, _credential} <-
+           <%= context %>.register_passkey(user, att_obj_raw, cdj_raw, challenge, label) do
+      passkeys = <%= context %>.list_passkeys(user)
+
+      {:noreply,
+       socket
+       |> assign(passkeys: passkeys, registration_challenge: nil, pending_label: nil)
+       |> assign(label_form: to_form(%{"label" => ""}, as: "passkey"))
+       |> put_flash(:info, "Passkey registered successfully.")}
+    else
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Failed to register passkey: #{inspect(reason)}")}
+    end
+  end
+
+  def handle_event("passkey_register_error", %{"error" => error}, socket) do
+    {:noreply, put_flash(socket, :error, "Passkey registration cancelled: #{error}")}
+  end
+
+  def handle_event("delete_passkey", %{"id" => passkey_id}, socket) do
+    user = socket.assigns.current_scope.user
+
+    case <%= context %>.delete_passkey(user, passkey_id) do
+      {:ok, _} ->
+        passkeys = <%= context %>.list_passkeys(user)
+        {:noreply, socket |> assign(passkeys: passkeys) |> put_flash(:info, "Passkey removed.")}
+
+      {:error, :not_found} ->
+        {:noreply, put_flash(socket, :error, "Passkey not found.")}
+    end
+  end
+end

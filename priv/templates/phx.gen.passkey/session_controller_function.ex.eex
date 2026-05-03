@@ -1,0 +1,9 @@
+
+  # Passkey login — receives <%= schema_singular %>_id after LiveView WebAuthn verification
+  def create_from_passcode(conn, %{"<%= schema_singular %>" => %{"id" => <%= schema_singular %>_id}}) do
+    <%= schema_singular %> = <%= app_module %>.<%= context %>.get_<%= schema_singular %>!(<%= schema_singular %>_id)
+
+    conn
+    |> put_flash(:info, "Welcome back!")
+    |> UserAuth.log_in_user(<%= schema_singular %>)
+  end

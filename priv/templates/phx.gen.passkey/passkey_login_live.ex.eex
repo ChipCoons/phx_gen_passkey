@@ -1,0 +1,105 @@
+defmodule <%= web_module %>.UserLive.PasskeyLogin do
+  use <%= web_module %>, :live_view
+
+  alias <%= app_module %>.<%= context %>
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
+      <div class="mx-auto max-w-sm">
+        <div class="text-center">
+          <.header>
+            Log in with passkey
+            <:subtitle>Use your device's biometric or security key to sign in.</:subtitle>
+          </.header>
+        </div>
+
+        <.form
+          :if={@trigger_submit}
+          for={@session_form}
+          id="passkey-session-form"
+          action={~p"/<%= plural %>/log-in/passkey"}
+          phx-trigger-action={@trigger_submit}
+        >
+          <input type="hidden" name={@session_form[:id].name} value={@session_form[:id].value} />
+        </.form>
+
+        <div
+          id="passkey-auth-hook"
+          phx-hook="PasskeyAuthenticate"
+          phx-update="ignore"
+          class="mt-6"
+        >
+          <.button phx-click="start_authentication" phx-disable-with="Authenticating..." class="w-full">
+            Authenticate with passkey
+          </.button>
+        </div>
+
+        <p class="text-sm text-center mt-8">
+          <.link navigate={~p"/<%= plural %>/log-in"} class="font-semibold hover:underline">
+            Back to log in
+          </.link>
+        </p>
+      </div>
+    </Layouts.app>
+    """
+  end
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok,
+     socket
+     |> assign(trigger_submit: false)
+     |> assign(session_form: to_form(%{"id" => ""}, as: "<%= schema_singular %>"))}
+  end
+
+  @impl true
+  def handle_event("start_authentication", _params, socket) do
+    challenge = <%= context %>.create_passkey_authentication_challenge()
+
+    socket =
+      socket
+      |> assign(authentication_challenge: challenge)
+      |> push_event("passkey_auth_challenge", %{
+        challenge: Base.url_encode64(challenge.bytes, padding: false),
+        rpId: challenge.rp_id,
+        allowCredentials: [],
+        userVerification: "preferred",
+        timeout: 300_000
+      })
+
+    {:noreply, socket}
+  end
+
+  def handle_event(
+        "passkey_auth_response",
+        %{
+          "raw_id" => raw_id_b64,
+          "authenticator_data" => auth_data_b64,
+          "signature" => sig_b64,
+          "client_data_json" => cdj_b64
+        },
+        socket
+      ) do
+    challenge = socket.assigns.authentication_challenge
+
+    with {:ok, raw_id} <- Base.url_decode64(raw_id_b64, padding: false),
+         {:ok, auth_data} <- Base.url_decode64(auth_data_b64, padding: false),
+         {:ok, sig} <- Base.url_decode64(sig_b64, padding: false),
+         {:ok, cdj} <- Base.url_decode64(cdj_b64, padding: false),
+         {:ok, user} <-
+           <%= context %>.authenticate_with_passkey(raw_id, auth_data, sig, cdj, challenge) do
+      {:noreply,
+       socket
+       |> assign(session_form: to_form(%{"id" => user.id}, as: "<%= schema_singular %>"), trigger_submit: true)}
+    else
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Authentication failed: #{inspect(reason)}")}
+    end
+  end
+
+  def handle_event("passkey_auth_error", %{"error" => error}, socket) do
+    {:noreply, put_flash(socket, :error, "Passkey authentication cancelled: #{error}")}
+  end
+end

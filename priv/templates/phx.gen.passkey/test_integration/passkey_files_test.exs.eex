@@ -1,0 +1,36 @@
+defmodule <%= web_module %>.PasskeyFilesTest do
+  use ExUnit.Case, async: true
+
+  @app "<%= otp_app %>"
+  @context "<%= Macro.underscore(context) %>"
+
+  test "PasskeyCredential schema file exists" do
+    assert File.exists?("lib/#{@app}/#{@context}/passkey_credential.ex")
+  end
+
+  test "PasskeyController file exists" do
+    assert File.exists?("lib/#{@app}_web/controllers/passkey_controller.ex")
+  end
+
+  test "PasskeyLogin LiveView file exists" do
+    assert File.exists?("lib/#{@app}_web/live/user_live/passkey_login.ex")
+  end
+
+  test "PasskeyManagementLive file exists" do
+    assert File.exists?("lib/#{@app}_web/live/user_live/passkey_management_live.ex")
+  end
+
+  test "passkey_hook.js exists" do
+    assert File.exists?("assets/js/passkey_hook.js")
+  end
+
+  test "passkey migration file exists" do
+    migrations = Path.wildcard("priv/repo/migrations/*_create_passkey_credentials.exs")
+    assert length(migrations) == 1
+  end
+
+  test "mix.exs contains wax_ dependency" do
+    content = File.read!("mix.exs")
+    assert String.contains?(content, "wax_")
+  end
+end

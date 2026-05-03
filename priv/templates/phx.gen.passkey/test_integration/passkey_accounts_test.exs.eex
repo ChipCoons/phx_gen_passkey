@@ -1,0 +1,35 @@
+defmodule <%= app_module %>.PasskeyAccountsTest do
+  use ExUnit.Case, async: true
+
+  test "<%= context %> exports create_passkey_registration_challenge/1" do
+    assert function_exported?(<%= app_module %>.<%= context %>, :create_passkey_registration_challenge, 1)
+  end
+
+  test "<%= context %> exports register_passkey/5" do
+    assert function_exported?(<%= app_module %>.<%= context %>, :register_passkey, 5)
+  end
+
+  test "<%= context %> exports create_passkey_authentication_challenge/0" do
+    assert function_exported?(<%= app_module %>.<%= context %>, :create_passkey_authentication_challenge, 0)
+  end
+
+  test "<%= context %> exports create_passkey_authentication_challenge/1" do
+    assert function_exported?(<%= app_module %>.<%= context %>, :create_passkey_authentication_challenge, 1)
+  end
+
+  test "<%= context %> exports authenticate_with_passkey/5" do
+    assert function_exported?(<%= app_module %>.<%= context %>, :authenticate_with_passkey, 5)
+  end
+
+  test "<%= context %> exports list_passkeys/1" do
+    assert function_exported?(<%= app_module %>.<%= context %>, :list_passkeys, 1)
+  end
+
+  test "<%= context %> exports delete_passkey/2" do
+    assert function_exported?(<%= app_module %>.<%= context %>, :delete_passkey, 2)
+  end
+
+  test "<%= context %> exports update_passkey_label/3" do
+    assert function_exported?(<%= app_module %>.<%= context %>, :update_passkey_label, 3)
+  end
+end

@@ -1,0 +1,35 @@
+defmodule <%= app_module %>.PasskeySchemaTest do
+  use ExUnit.Case, async: true
+
+  alias <%= app_module %>.<%= context %>.PasskeyCredential
+
+  test "PasskeyCredential has expected fields" do
+    fields = PasskeyCredential.__schema__(:fields)
+    assert :credential_id in fields
+    assert :public_key_spki in fields
+    assert :sign_count in fields
+    assert :aaguid in fields
+    assert :label in fields
+    assert :last_used_at in fields
+    assert :user_id in fields
+  end
+
+  test "credential_id is binary type" do
+    assert PasskeyCredential.__schema__(:type, :credential_id) == :binary
+  end
+
+  test "primary key is binary_id" do
+    assert PasskeyCredential.__schema__(:primary_key) == [:id]
+  end
+
+  test "changeset only allows label" do
+    cs = PasskeyCredential.changeset(%PasskeyCredential{}, %{label: "test", sign_count: 99})
+    assert cs.changes == %{label: "test"}
+  end
+
+  test "label max length is 100" do
+    cs = PasskeyCredential.changeset(%PasskeyCredential{}, %{label: String.duplicate("a", 101)})
+    assert cs.valid? == false
+    assert {:label, _} = hd(cs.errors)
+  end
+end

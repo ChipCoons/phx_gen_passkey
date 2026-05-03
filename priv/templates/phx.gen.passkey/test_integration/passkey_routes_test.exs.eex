@@ -1,0 +1,30 @@
+defmodule <%= web_module %>.PasskeyRoutesTest do
+  use <%= web_module %>.ConnCase
+
+  test "GET /auth/passkey/authentication-challenge route exists" do
+    conn = get(build_conn(), "/auth/passkey/authentication-challenge")
+    # Returns 200 with JSON challenge (or 302 if session expired), never 404
+    refute conn.status == 404
+  end
+
+  test "GET /<%= plural %>/log-in/passkey renders passkey login page" do
+    conn = get(build_conn(), "/<%= plural %>/log-in/passkey")
+    assert conn.status == 200
+    assert conn.resp_body =~ "passkey"
+  end
+
+  test "POST /auth/passkey/authenticate route exists" do
+    conn = post(build_conn(), "/auth/passkey/authenticate", %{})
+    # Missing params → 400/422, not 404
+    refute conn.status == 404
+  end
+
+  test "GET /<%= plural %>/settings/passkeys redirects unauthenticated user" do
+    conn = get(build_conn(), "/<%= plural %>/settings/passkeys")
+    assert conn.status in [302, 303]
+  end
+
+  test "UserSessionController exports create_from_passcode/2" do
+    assert function_exported?(<%= web_module %>.UserSessionController, :create_from_passcode, 2)
+  end
+end

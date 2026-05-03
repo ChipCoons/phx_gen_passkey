@@ -1,0 +1,75 @@
+defmodule <%= web_module %>.PasskeyControllerTest do
+  use <%= web_module %>.ConnCase
+
+  import <%= app_module %>.<%= context %>Fixtures
+
+  describe "GET /auth/passkey/authentication-challenge" do
+    test "returns JSON with challenge and rpId" do
+      conn = get(build_conn(), "/auth/passkey/authentication-challenge")
+      assert conn.status == 200
+      body = Jason.decode!(conn.resp_body)
+      assert is_binary(body["challenge"])
+      assert is_binary(body["rpId"])
+      assert body["userVerification"] == "preferred"
+    end
+
+    test "returns empty allowCredentials for unknown user" do
+      conn = get(build_conn(), "/auth/passkey/authentication-challenge?email=unknown@example.com")
+      body = Jason.decode!(conn.resp_body)
+      assert body["allowCredentials"] == []
+    end
+
+    test "returns empty allowCredentials for known user with no passkeys" do
+      <%= schema_singular %> = <%= schema_singular %>_fixture()
+      conn = get(build_conn(), "/auth/passkey/authentication-challenge?email=#{<%= schema_singular %>.email}")
+      body = Jason.decode!(conn.resp_body)
+      assert body["allowCredentials"] == []
+    end
+  end
+
+  describe "GET /auth/passkey/registration-challenge" do
+    test "requires authentication — redirects when not logged in" do
+      conn = get(build_conn(), "/auth/passkey/registration-challenge")
+      assert conn.status in [302, 303]
+    end
+
+    test "returns JSON challenge when authenticated" do
+      <%= schema_singular %> = <%= schema_singular %>_fixture()
+      conn = log_in_<%= schema_singular %>(build_conn(), <%= schema_singular %>)
+      conn = get(conn, "/auth/passkey/registration-challenge")
+      assert conn.status == 200
+      body = Jason.decode!(conn.resp_body)
+      assert is_binary(body["challenge"])
+      assert body["rp"]["id"] == "<%= rp_id %>"
+    end
+  end
+
+  describe "POST /auth/passkey/register" do
+    test "returns 422 for invalid/missing attestation" do
+      <%= schema_singular %> = <%= schema_singular %>_fixture()
+      conn = log_in_<%= schema_singular %>(build_conn(), <%= schema_singular %>)
+
+      conn =
+        post(conn, "/auth/passkey/register", %{
+          "attestation_object" => Base.url_encode64("invalid", padding: false),
+          "client_data_json" => Base.url_encode64("invalid", padding: false)
+        })
+
+      assert conn.status == 422
+    end
+  end
+
+  describe "POST /auth/passkey/authenticate" do
+    test "returns 401 for invalid assertion" do
+      conn =
+        post(build_conn(), "/auth/passkey/authenticate", %{
+          "raw_id" => Base.url_encode64("fake", padding: false),
+          "authenticator_data" => Base.url_encode64("fake", padding: false),
+          "signature" => Base.url_encode64("fake", padding: false),
+          "client_data_json" => Base.url_encode64("fake", padding: false)
+        })
+
+      assert conn.status == 401
+    end
+  end
+end

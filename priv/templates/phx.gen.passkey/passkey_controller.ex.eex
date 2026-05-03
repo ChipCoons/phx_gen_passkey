@@ -1,0 +1,117 @@
+defmodule <%= web_module %>.PasskeyController do
+  use <%= web_module %>, :controller
+
+  alias <%= app_module %>.<%= context %>
+  alias <%= web_module %>.UserAuth
+
+  def registration_challenge(conn, _params) do
+    user = conn.assigns.current_scope.user
+    challenge = <%= context %>.create_passkey_registration_challenge(user)
+
+    conn
+    |> put_session(:passkey_challenge, challenge)
+    |> json(%{
+      challenge: Base.url_encode64(challenge.bytes, padding: false),
+      rp: %{id: challenge.rp_id, name: "<%= rp_name %>"},
+      user: %{
+        id: Base.url_encode64(user.id, padding: false),
+        name: user.email,
+        displayName: user.email
+      },
+      pubKeyCredParams: [
+        %{type: "public-key", alg: -7},
+        %{type: "public-key", alg: -257}
+      ],
+      authenticatorSelection: %{
+        authenticatorAttachment: "platform",
+        requireResidentKey: true,
+        residentKey: "required",
+        userVerification: "preferred"
+      },
+      attestation: "none",
+      timeout: 300_000
+    })
+  end
+
+  def register(
+        conn,
+        %{
+          "attestation_object" => attestation_object_b64,
+          "client_data_json" => client_data_json_b64
+        } = params
+      ) do
+    user = conn.assigns.current_scope.user
+    challenge = get_session(conn, :passkey_challenge)
+
+    with {:ok, attestation_object} <- Base.url_decode64(attestation_object_b64, padding: false),
+         {:ok, client_data_json} <- Base.url_decode64(client_data_json_b64, padding: false),
+         {:ok, credential} <-
+           <%= context %>.register_passkey(
+             user,
+             attestation_object,
+             client_data_json,
+             challenge,
+             params["label"]
+           ) do
+      conn
+      |> delete_session(:passkey_challenge)
+      |> json(%{status: "ok", id: credential.id})
+    else
+      {:error, reason} ->
+        conn
+        |> put_status(:unprocessable_entity)
+        |> json(%{error: inspect(reason)})
+    end
+  end
+
+  def authentication_challenge(conn, params) do
+    email = params["email"]
+    challenge = <%= context %>.create_passkey_authentication_challenge(email)
+
+    allow_credentials =
+      Enum.map(challenge.allow_credentials, fn {cred_id, _key} ->
+        %{type: "public-key", id: Base.url_encode64(cred_id, padding: false)}
+      end)
+
+    conn
+    |> put_session(:passkey_auth_challenge, challenge)
+    |> json(%{
+      challenge: Base.url_encode64(challenge.bytes, padding: false),
+      rpId: challenge.rp_id,
+      allowCredentials: allow_credentials,
+      userVerification: "preferred",
+      timeout: 300_000
+    })
+  end
+
+  def authenticate(conn, %{
+        "raw_id" => raw_id_b64,
+        "authenticator_data" => authenticator_data_b64,
+        "signature" => signature_b64,
+        "client_data_json" => client_data_json_b64
+      }) do
+    challenge = get_session(conn, :passkey_auth_challenge)
+
+    with {:ok, raw_id} <- Base.url_decode64(raw_id_b64, padding: false),
+         {:ok, authenticator_data} <- Base.url_decode64(authenticator_data_b64, padding: false),
+         {:ok, signature} <- Base.url_decode64(signature_b64, padding: false),
+         {:ok, client_data_json} <- Base.url_decode64(client_data_json_b64, padding: false),
+         {:ok, user} <-
+           <%= context %>.authenticate_with_passkey(
+             raw_id,
+             authenticator_data,
+             signature,
+             client_data_json,
+             challenge
+           ) do
+      conn
+      |> delete_session(:passkey_auth_challenge)
+      |> UserAuth.log_in_user(user)
+    else
+      {:error, reason} ->
+        conn
+        |> put_status(:unauthorized)
+        |> json(%{error: inspect(reason)})
+    end
+  end
+end

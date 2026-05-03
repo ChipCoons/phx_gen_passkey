@@ -1,0 +1,105 @@
+
+  ## Passkeys (WebAuthn)
+
+  alias <%= app_module %>.<%= context %>.PasskeyCredential
+
+  def create_passkey_registration_challenge(user) do
+    existing_keys =
+      list_passkeys(user)
+      |> Enum.map(&{&1.credential_id, &1.public_key_spki})
+
+    Wax.new_registration_challenge(
+      exclude_credentials: existing_keys,
+      user: %{id: user.id, name: user.email, display_name: user.email}
+    )
+  end
+
+  def register_passkey(user, attestation_object, client_data_json, challenge, label \\ nil) do
+    case Wax.register(attestation_object, client_data_json, challenge) do
+      {:ok, {authenticator_data, _attestation_result}} ->
+        cred_data = authenticator_data.attested_credential_data
+
+        %PasskeyCredential{
+          user_id: user.id,
+          credential_id: cred_data.credential_id,
+          public_key_spki: :erlang.term_to_binary(cred_data.credential_public_key),
+          sign_count: authenticator_data.sign_count,
+          aaguid: cred_data.aaguid,
+          label: label
+        }
+        |> Repo.insert()
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  def create_passkey_authentication_challenge(email \\ nil) do
+    credentials =
+      if email do
+        case get_user_by_email(email) do
+          %<%= user_schema %>{} = user ->
+            list_passkeys(user)
+            |> Enum.map(&{&1.credential_id, :erlang.binary_to_term(&1.public_key_spki)})
+
+          nil ->
+            []
+        end
+      else
+        []
+      end
+
+    Wax.new_authentication_challenge(allow_credentials: credentials)
+  end
+
+  def authenticate_with_passkey(raw_id, authenticator_data, sig, client_data_json, challenge) do
+    case Repo.get_by(PasskeyCredential, credential_id: raw_id) do
+      %PasskeyCredential{} = credential ->
+        cose_key = :erlang.binary_to_term(credential.public_key_spki)
+        challenge = %{challenge | allow_credentials: [{raw_id, cose_key}]}
+
+        case Wax.authenticate(raw_id, authenticator_data, sig, client_data_json, challenge) do
+          {:ok, updated_auth_data} ->
+            credential
+            |> Ecto.Changeset.change(
+              sign_count: updated_auth_data.sign_count,
+              last_used_at: DateTime.utc_now(:second)
+            )
+            |> Repo.update!()
+
+            user = Repo.get!(<%= user_schema %>, credential.user_id)
+            {:ok, user}
+
+          {:error, _} = error ->
+            error
+        end
+
+      nil ->
+        {:error, :credential_not_found}
+    end
+  end
+
+  def list_passkeys(%<%= user_schema %>{} = user) do
+    Repo.all(
+      from p in PasskeyCredential,
+        where: p.user_id == ^user.id,
+        order_by: [desc: :inserted_at]
+    )
+  end
+
+  def delete_passkey(%<%= user_schema %>{} = user, passkey_id) do
+    case Repo.get_by(PasskeyCredential, id: passkey_id, user_id: user.id) do
+      %PasskeyCredential{} = credential -> Repo.delete(credential)
+      nil -> {:error, :not_found}
+    end
+  end
+
+  def update_passkey_label(%<%= user_schema %>{} = user, passkey_id, label) do
+    case Repo.get_by(PasskeyCredential, id: passkey_id, user_id: user.id) do
+      %PasskeyCredential{} = credential ->
+        credential |> PasskeyCredential.changeset(%{label: label}) |> Repo.update()
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
